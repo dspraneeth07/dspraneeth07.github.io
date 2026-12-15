@@ -1,0 +1,57 @@
+# Builds dspraneeth07/dsp_portfolio as a quiet mirror and publishes it at https://dspraneeth07.github.io.
+# Quiet mirror: every page is noindex/nofollow, robots.txt disallows everything, no analytics, no site-wide schema.
+name: Deploy
+
+on:
+  push:
+    branches: [main] # any change to this repository redeploys
+  workflow_dispatch: # the "Run workflow" button
+  schedule:
+    - cron: "0 4 * * *" # every day at 09:30 IST, after the morning publish
+  repository_dispatch:
+    types: [portfolio-updated]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: dspraneeth07/dsp_portfolio
+          # dsp_portfolio is private: a fine-grained token with read access to its contents (Settings, Secrets).
+          token: ${{ secrets.PORTFOLIO_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_SITE_URL: https://dspraneeth07.github.io
+          NEXT_PUBLIC_NOINDEX: "1"
+          # Optional: the public Web3Forms key, so the contact form sends mail here too (Settings, Variables).
+          NEXT_PUBLIC_WEB3FORMS_KEY: ${{ vars.WEB3FORMS_KEY }}
+      - name: Prepare for GitHub Pages
+        run: rm -f out/_redirects && touch out/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
